@@ -1,0 +1,13 @@
+services:
+  logs-management:
+    build: .
+    ports:
+      - "8081:8080"
+    volumes:
+      - /var/lib/docker/containers:/containers:ro
+      - logs-data:/data
+    env_file:
+      - .env
+
+volumes:
+  logs-data:

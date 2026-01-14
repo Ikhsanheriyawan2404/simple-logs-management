@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Logs</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <div id="auth" class="auth">
+        <form id="login-form" class="auth-card">
+          <h2>Log in</h2>
+          <label>
+            Username
+            <input id="username" type="text" autocomplete="username" required />
+          </label>
+          <label>
+            Password
+            <input id="password" type="password" autocomplete="current-password" required />
+          </label>
+          <button type="submit">Sign in</button>
+          <p id="login-error" class="error" role="alert"></p>
+        </form>
+      </div>
+
+      <header>
+        <h1>Logs</h1>
+        <p>Lightweight docker log reader</p>
+      </header>
+
+      <section class="filters">
+        <div class="filter-group">
+          <label>
+            Range
+            <select id="range">
+              <option value="today" selected>today</option>
+              <option value="week">minggu ini</option>
+              <option value="date">tanggal detail</option>
+            </select>
+          </label>
+
+          <label id="date-wrap" class="date-field hidden">
+            Tanggal
+            <input id="range-date" type="date" />
+          </label>
+        </div>
+
+        <label>
+          Level
+          <select id="level">
+            <option value="">all</option>
+            <option value="info">info</option>
+            <option value="warn">warn</option>
+            <option value="error">error</option>
+          </select>
+        </label>
+      </section>
+
+      <table>
+        <thead>
+          <tr>
+            <th>time</th>
+            <th>level</th>
+            <th>message</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+
+    <script>
+      const authKey = "logsAuth";
+      const authPanel = document.getElementById("auth");
+      const loginForm = document.getElementById("login-form");
+      const loginError = document.getElementById("login-error");
+
+      function getAuthHeader() {
+        const token = localStorage.getItem(authKey);
+        if (!token) return "";
+        return "Basic " + token;
+      }
+
+      function showLogin(message) {
+        if (message) {
+          loginError.textContent = message;
+        } else {
+          loginError.textContent = "";
+        }
+        authPanel.classList.remove("hidden");
+      }
+
+      function hideLogin() {
+        authPanel.classList.add("hidden");
+        loginError.textContent = "";
+      }
+
+      loginForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const username = document.getElementById("username").value.trim();
+        const password = document.getElementById("password").value;
+        if (!username || !password) {
+          showLogin("Username dan password wajib diisi.");
+          return;
+        }
+        const token = btoa(`${username}:${password}`);
+        localStorage.setItem(authKey, token);
+        hideLogin();
+        loadLogs();
+      });
+
+      const timeFormatter = new Intl.DateTimeFormat("id-ID", {
+        dateStyle: "medium",
+        timeStyle: "medium"
+      });
+
+      function formatTimestamp(value) {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) {
+          return value || "-";
+        }
+        return timeFormatter.format(date);
+      }
+
+      function buildMetaDetails(meta) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "meta";
+
+        const entries = Object.entries(meta || {});
+        if (entries.length === 0) {
+          wrapper.textContent = "no details";
+          return wrapper;
+        }
+
+        entries.sort(([a], [b]) => a.localeCompare(b));
+        const list = document.createElement("dl");
+
+        for (const [key, value] of entries) {
+          const dt = document.createElement("dt");
+          dt.textContent = key;
+          const dd = document.createElement("dd");
+          if (value && typeof value === "object") {
+            dd.textContent = JSON.stringify(value);
+          } else {
+            dd.textContent = String(value);
+          }
+          list.appendChild(dt);
+          list.appendChild(dd);
+        }
+
+        wrapper.appendChild(list);
+        return wrapper;
+      }
+
+      const rangeSelect = document.getElementById("range");
+      const levelSelect = document.getElementById("level");
+      const dateWrap = document.getElementById("date-wrap");
+      const dateInput = document.getElementById("range-date");
+
+      function syncRangeUI() {
+        const isDate = rangeSelect.value === "date";
+        dateWrap.classList.toggle("hidden", !isDate);
+        dateInput.disabled = !isDate;
+        if (isDate && !dateInput.value) {
+          dateInput.value = new Date().toISOString().slice(0, 10);
+        }
+      }
+
+      async function loadLogs() {
+        const range = rangeSelect.value;
+        const level = levelSelect.value;
+        const date = dateInput.value;
+
+        const params = new URLSearchParams();
+        if (range === "date") {
+          if (!date) return;
+          params.set("range", "date");
+          params.set("date", date);
+        } else if (range) {
+          params.set("range", range);
+        }
+        if (level) params.set("level", level);
+
+        const headers = {};
+        const auth = getAuthHeader();
+        if (auth) {
+          headers.Authorization = auth;
+        }
+
+        const res = await fetch("/logs?" + params.toString(), { headers });
+        if (res.status === 401) {
+          showLogin("Login gagal. Coba lagi.");
+          return;
+        }
+        const data = await res.json();
+        hideLogin();
+
+        const tbody = document.getElementById("rows");
+        tbody.innerHTML = "";
+
+        for (const l of data) {
+          const tr = document.createElement("tr");
+          tr.className = "log-row";
+
+          const tdTime = document.createElement("td");
+          tdTime.textContent = formatTimestamp(l.timestamp);
+          tr.appendChild(tdTime);
+
+          const tdLevel = document.createElement("td");
+          tdLevel.textContent = l.level;
+          tdLevel.className = "level " + l.level;
+          tr.appendChild(tdLevel);
+
+          const tdMsg = document.createElement("td");
+          tdMsg.textContent = l.message;
+          tr.appendChild(tdMsg);
+
+          const detailsRow = document.createElement("tr");
+          detailsRow.className = "details-row";
+
+          const detailsCell = document.createElement("td");
+          detailsCell.colSpan = 3;
+          detailsCell.appendChild(buildMetaDetails(l.meta));
+          detailsRow.appendChild(detailsCell);
+
+          tr.addEventListener("click", () => {
+            detailsRow.classList.toggle("open");
+          });
+
+          tbody.appendChild(tr);
+          tbody.appendChild(detailsRow);
+        }
+      }
+
+      rangeSelect.addEventListener("change", () => {
+        syncRangeUI();
+        loadLogs();
+      });
+      levelSelect.addEventListener("change", loadLogs);
+      dateInput.addEventListener("change", loadLogs);
+
+      syncRangeUI();
+      loadLogs();
+    </script>
+  </body>
+</html>
