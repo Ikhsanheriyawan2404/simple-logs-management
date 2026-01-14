@@ -3,7 +3,7 @@
 Lightweight Docker log reader that tails Docker JSON log files, stores a small log index in SQLite, and ships a simple HTML UI.
 
 This project is intentionally minimal: one container reads logs from other containers, keeps 3 core fields, and shows details on demand.
-
+![Screenshot aplikasi](./Screenshot%202026-01-14%20at%2016.28.24.png)
 ## Features
 - Reads `/var/lib/docker/containers/*/*-json.log` (read-only mount).
 - Parses Docker JSON log format.
